@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Market | Product and order management</title>
+  <!-- Chart.js provides the interactive chart. Text and bars also work without it. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    /* ===== 1. SHARED STYLES AND RESPONSIVE LAYOUT ===== */
+    :root { --ink: #18332e; --accent: #006b54; --paper: #f5f5ed; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+    header { background: var(--ink); color: white; }
+    nav, main, footer { width: min(1120px, 92%); margin: auto; }
+    nav, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 16px 0; }
+    nav strong { font: bold 30px Georgia, serif; margin-right: auto; }
+    nav a { color: #e0eee6; text-decoration: none; padding: 5px 0; }
+    nav a[aria-current] { color: #ffdb8c; border-bottom: 2px solid; }
+    main { padding: 32px 0 60px; min-height: 78vh; }
+    h1 { font: bold clamp(36px, 6vw, 58px)/1.12 Georgia, serif; margin: 0 0 18px; }
+    h2 { font-size: 20px; margin: 0 0 12px; overflow-wrap: anywhere; }
+    p { overflow-wrap: anywhere; }
+    small { color: #49685d; }
+    footer { padding: 20px 0; border-top: 1px solid #ced7ce; color: #49685d; }
+    button, input, select { font: inherit; border-radius: 7px; padding: 10px 13px; min-width: 0; }
+    input, select { border: 1px solid #abbeb0; background: white; }
+    button { border: 0; cursor: pointer; background: var(--accent); color: white; font-weight: 650; }
+    button:disabled { opacity: .5; cursor: default; }
+    button.secondary { background: #e1ebe4; color: var(--ink); }
+    button.danger { background: #fce9e5; color: #932d22; }
+    a { color: var(--accent); }
+    #search { flex: 1 1 230px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .card, .panel { background: white; border: 1px solid #d8e1d8; border-radius: 12px; padding: 22px; }
+    .card { display: flex; flex-direction: column; border-top: 3px solid var(--accent); }
+    .card h2 { flex: 1; margin-top: 10px; }
+    .card img { width: 100%; height: 155px; object-fit: contain; background: #f6f7f3; border-radius: 8px; }
+    .card strong { font-size: 20px; }
+    .panel { max-width: 760px; margin-bottom: 18px; }
+    label { display: block; font-weight: 600; margin: 14px 0; }
+    label input:not([type="checkbox"]), label select { display: block; width: 100%; margin-top: 5px; }
+    fieldset { border: 0; margin: 16px 0; padding: 0; min-width: 0; }
+    legend { font-size: 22px; font-weight: bold; }
+    .status { min-height: 1.4em; color: #385e4d; font-weight: 600; }
+    .error { color: #9d3127; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 540px; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid #d8e1d8; }
+    td input { width: 85px; }
+    dl { display: grid; grid-template-columns: 1fr auto; gap: 9px; margin: 16px 0; }
+    dd { margin: 0; font-weight: 650; text-align: right; }
+    #review { white-space: pre-wrap; }
+    .chart-area { height: 300px; position: relative; }
+    .bar-row { margin-bottom: 14px; }
+    .bar-track { background: #e4eee7; border-radius: 5px; height: 12px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    @media (max-width: 880px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: 1fr; }
+      nav strong { width: 100%; }
+      nav { gap: 12px; font-size: 14px; }
+      .row > * { flex: 1 1 100%; }
+      .panel, .card { padding: 16px; }
+      main { padding-top: 22px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <nav aria-label="Main navigation">
+    <strong>Market.</strong>
+    <a href="#home">Products</a>
+    <a href="#cart">Cart (<span id="cartCount">0</span>)</a>
+    <a href="#checkout">Checkout</a>
+    <a href="#dashboard">Dashboard</a>
+    <a href="#orders">Orders</a>
+  </nav>
+</header>
+<main>
+  <!-- Each section acts as a page. Hash navigation shows one at a time. -->
+  <section id="home" class="page">
+    <h1>Products</h1>
+    <p>Browse the catalog, compare prices and add products to your cart.</p>
+    <div class="row">
+      <input id="search" type="search" placeholder="Search products" aria-label="Search products">
+      <select id="category" aria-label="Filter by category"><option value="">All categories</option></select>
+      <select id="sort" aria-label="Sort products">
+        <option value="">Default order</option><option value="asc">Price: low to high</option>
+        <option value="desc">Price: high to low</option>
+      </select>
+      <button id="refresh">Refresh API</button>
+    </div>
+    <p id="catalogStatus" class="status" role="status"></p>
+    <div id="products" class="grid"></div>
+    <template id="productTemplate">
+      <article class="card">
+        <img alt="" hidden>
+        <small></small>
+        <h2></h2>
+        <strong></strong>
+        <p class="stock"></p>
+        <div class="row"><button class="details secondary">Details</button><button class="add">Add to cart</button></div>
+      </article>
+    </template>
+  </section>
+
+  <section id="detail" class="page" hidden>
+    <a href="#home">← Back to products</a>
+    <h1>Product details</h1>
+    <div class="panel">
+      <p id="detailStatus" class="status" role="status"></p>
+      <h2 id="detailTitle"></h2>
+      <p id="detailDescription"></p>
+      <p id="detailRelated"></p>
+      <button id="detailAdd" disabled>Add to cart</button>
+    </div>
+  </section>
+
+  <section id="cart" class="page" hidden>
+    <h1>Your cart</h1>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Product</th><th>Price</th><th>Quantity</th><th>Total</th><th>Action</th></tr></thead>
+          <tbody id="cartRows"></tbody>
+        </table>
+      </div>
+      <label>Discount code
+        <input id="discountCode" placeholder="Enter SAVE10 for 10% off">
+      </label>
+      <div class="row"><button id="applyDiscount">Apply discount</button>
+        <button class="secondary" id="clearDiscount">Remove discount</button></div>
+      <dl>
+        <dt>Subtotal</dt><dd id="subtotal">$0.00</dd>
+        <dt>Discount</dt><dd id="discount">$0.00</dd>
+        <dt>Total</dt><dd id="total">$0.00</dd>
+      </dl>
+      <p id="cartStatus" class="status" role="status"></p>
+      <a href="#checkout">Continue to checkout →</a>
+    </div>
+  </section>
+
+  <section id="checkout" class="page" hidden>
+    <h1>Checkout</h1>
+    <p>Demo checkout only. Use fictional contact details. No payment is processed.</p>
+    <form id="checkoutForm" class="panel" novalidate>
+      <p id="progress"></p>
+      <fieldset>
+        <legend>1. Personal information</legend>
+        <label>Full name<input name="fullName" required maxlength="80"></label>
+        <label>Email<input name="email" type="email" required></label>
+      </fieldset>
+      <fieldset hidden>
+        <legend>2. Delivery information</legend>
+        <label>Phone<input name="phone" type="tel" required placeholder="+92 300 1234567"></label>
+        <label>Address<input name="address" required maxlength="150"></label>
+        <label>Delivery<select name="delivery"><option value="pickup">Pickup — free</option>
+          <option value="standard">Standard — $5.00</option></select></label>
+      </fieldset>
+      <fieldset hidden>
+        <legend>3. Review and submit</legend>
+        <p id="review"></p>
+        <label><input type="checkbox" id="simulateFailure"> Simulate a server failure</label>
+      </fieldset>
+      <p id="checkoutStatus" class="status" role="status"></p>
+      <button type="button" id="previous" class="secondary">Previous</button>
+      <button type="submit" id="next">Next</button>
+    </form>
+  </section>
+
+  <section id="dashboard" class="page" hidden>
+    <h1>Catalog dashboard</h1>
+    <p>Average price by category, calculated from fetched product data.</p>
+    <div class="panel">
+      <p id="chartStatus" class="status" role="status"></p>
+      <div class="chart-area" id="chartArea" hidden><canvas id="priceChart"></canvas></div>
+      <div id="chartBars"></div>
+      <p id="chartSummary"></p>
+      <p id="revenue"></p>
+      <button id="refreshChart">Refresh data</button>
+    </div>
+  </section>
+  <section id="orders" class="page" hidden>
+    <h1>Order history</h1>
+    <p id="ordersStatus" class="status" role="status"></p>
+    <div id="ordersList" class="grid"></div>
+  </section>
+</main>
+<footer>Market · Demonstration catalog and local orders</footer>
+<script>
+  "use strict";
+
+  // ===== 2. STATE AND SHARED HELPERS =====
+  const API = "https://dummyjson.com/products";
+  const $ = selector => document.querySelector(selector);
+  const money = amount => "$" + amount.toFixed(2);
+  const round = amount => Math.round((amount + Number.EPSILON * Math.abs(amount)) * 100) / 100;
+  let products = [], cart = [], orders = [], discountRate = 0;
+  let source = "", loading = false, step = 0, chart = null, detailVersion = 0, submitting = false;
+  const STORAGE_KEY = "market.demo.v1";
+
+  // When the API cannot be reached, the embedded examples keep the page usable.
+  // They are clearly labelled so sample data is never mistaken for an API response.
+  const samples = [
+    {id:"demo-1", title:"Desk lamp", price:24.99, category:"home", stock:8, description:"Adjustable reading lamp."},
+    {id:"demo-2", title:"Notebook", price:8.5, category:"stationery", stock:20, description:"Hardcover notebook."},
+    {id:"demo-3", title:"Wireless mouse", price:18.99, category:"electronics", stock:10, description:"Compact wireless mouse."},
+    {id:"demo-4", title:"USB hub", price:29.5, category:"electronics", stock:6, description:"Four-port USB hub."},
+    {id:"demo-5", title:"Travel bottle", price:12, category:"home", stock:15, description:"Reusable water bottle."},
+    {id:"demo-6", title:"Pen set", price:5.75, category:"stationery", stock:12, description:"Set of six pens."}
+  ];
+
+  function status(id, message, isError = false) {
+    const element = $(id);
+    element.textContent = message;
+    element.classList.toggle("error", isError);
+  }
+
+  function make(tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  }
+
+  function persist(nextCart = cart, nextOrders = orders) {
+    // Save before replacing state, so storage failures leave the previous data intact.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({cart:nextCart, orders:nextOrders}));
+    cart = nextCart;
+    orders = nextOrders;
+    $("#cartCount").textContent = cart.reduce((sum, p) => sum + p.quantity, 0);
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    if (!Array.isArray(saved.cart || []) || !Array.isArray(saved.orders || [])) throw Error("Invalid saved data.");
+    cart = saved.cart || [];
+    orders = saved.orders || [];
+    $("#cartCount").textContent = cart.reduce((sum, p) => sum + p.quantity, 0);
+  } catch (error) {
+    status("#cartStatus", "Could not load saved data: " + error.message, true);
+  }
+
+  // ===== 3. NAVIGATION: MULTIPLE VIEWS IN ONE HTML FILE =====
+  function navigate() {
+    const [requested, id] = location.hash.slice(1).split("/");
+    const page = ["home","detail","cart","checkout","dashboard","orders"].includes(requested)
+      ? requested : "home";
+    document.querySelectorAll(".page").forEach(section => section.hidden = section.id !== page);
+    document.querySelectorAll("nav a").forEach(link => {
+      if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    detailVersion++; // Invalidate any late details request from a previous view.
+    if (page === "detail") loadDetail(id);
+    if (page === "cart") renderCart();
+    if (page === "checkout" && !submitting) showStep(0);
+    if (page === "dashboard") renderChart();
+    if (page === "orders") renderOrders();
+  }
+  window.addEventListener("hashchange", navigate);
+
+  // ===== 4. API FETCH, HTTP CHECKS, TRY/CATCH/FINALLY (LAB 9 & 11) =====
+  async function getJSON(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, {signal: controller.signal});
+      if (!response.ok) throw new Error("HTTP error " + response.status);
+      return await response.json();
+    } catch (error) {
+      if (error.name === "AbortError") throw new Error("Request timed out.");
+      if (error instanceof SyntaxError) throw new Error("Invalid JSON response.");
+      if (error instanceof TypeError) throw new Error("Network request failed.");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function normalize(data) {
+    if (!Array.isArray(data?.products)) throw new Error("Unexpected API format.");
+    // Destructuring extracts named fields, map builds an array with our own schema.
+    return data.products.map(({id, title, price, category, stock, thumbnail, description}) => {
+      if (id == null || !title || !category || !Number.isFinite(price) || price < 0 ||
+          !Number.isInteger(stock) || stock < 0) throw new Error("Invalid product data.");
+      return {id:String(id), title, price, category, stock, thumbnail, description};
+    });
+  }
+
+  async function loadProducts() {
+    if (loading) return;
+    loading = true;
+    $("#refresh").disabled = $("#refreshChart").disabled = true;
+    status("#catalogStatus", "Loading products…");
+    status("#chartStatus", "Loading products…");
+    try {
+      products = normalize(await getJSON(API + "?limit=30"));
+      source = "Live API · DummyJSON";
+      status("#catalogStatus", source);
+    } catch (error) {
+      products = samples.map(item => ({...item}));
+      source = "Embedded sample data · " + error.message;
+      status("#catalogStatus", source, true);
+    } finally {
+      loading = false;
+      $("#refresh").disabled = $("#refreshChart").disabled = false;
+      const category = $("#category");
+      const previous = category.value;
+      category.replaceChildren(new Option("All categories", ""));
+      [...new Set(products.map(p => p.category))].sort()
+        .forEach(c => category.add(new Option(c, c)));
+      if ([...category.options].some(option => option.value === previous)) category.value = previous;
+      renderProducts();
+      if (location.hash === "#dashboard") renderChart();
+    }
+  }
+
+  // ===== 5. SEARCH, FILTER, SORT, DOM RENDERING (LAB 10) =====
+  function renderProducts() {
+    const query = $("#search").value.trim().toLowerCase();
+    const category = $("#category").value;
+    const visible = products.filter(p => p.title.toLowerCase().includes(query) &&
+      (!category || p.category === category));
+    // Sort the filtered copy, keeping the original array unchanged.
+    if ($("#sort").value === "asc") visible.sort((a,b) => a.price - b.price);
+    if ($("#sort").value === "desc") visible.sort((a,b) => b.price - a.price);
+    const container = $("#products");
+    container.replaceChildren();
+    if (!visible.length) container.textContent = "No matching products.";
+    visible.forEach(product => {
+      const card = $("#productTemplate").content.cloneNode(true);
+      card.querySelector("h2").textContent = product.title;
+      card.querySelector("small").textContent = product.category;
+      card.querySelector("strong").textContent = money(product.price);
+      card.querySelector(".stock").textContent = product.stock + " in stock";
+      const image = card.querySelector("img");
+      if (/^https:\/\//i.test(product.thumbnail || "")) {
+        image.src = product.thumbnail;
+        image.alt = product.title;
+        image.hidden = false;
+        image.onerror = () => image.hidden = true;
+      }
+      card.querySelector(".details").onclick = () => location.hash = "detail/" + encodeURIComponent(product.id);
+      card.querySelector(".add").disabled = product.stock === 0;
+      card.querySelector(".add").onclick = () => {
+        try { addToCart(product); status("#catalogStatus", product.title + " added."); }
+        catch (error) { status("#catalogStatus", error.message, true); }
+      };
+      container.append(card);
+    });
+  }
+  $("#search").oninput = $("#category").onchange = $("#sort").onchange = renderProducts;
+  $("#refresh").onclick = $("#refreshChart").onclick = loadProducts;
+
+  // ===== 6. DEPENDENT ASYNC REQUESTS (LAB 11) =====
+  async function loadDetail(encodedId) {
+    const version = detailVersion;
+    const button = $("#detailAdd");
+    button.disabled = true;
+    button.onclick = null;
+    ["#detailTitle","#detailDescription","#detailRelated"].forEach(id => $(id).textContent = "");
+    status("#detailStatus", "Loading details…");
+    try {
+      const id = decodeURIComponent(encodedId || "");
+      let product, related;
+      if (id.startsWith("demo-")) {
+        product = samples.find(p => p.id === id);
+        if (!product) throw new Error("Product not found.");
+        related = samples.filter(p => p.category === product.category);
+      } else {
+        if (!/^\d+$/.test(id)) throw new Error("Invalid product ID.");
+        // Request 1 gives us the product's category.
+        const data = await getJSON(API + "/" + id);
+        product = normalize({products:[data]})[0];
+        // Request 2 uses that category, so it must wait for request 1.
+        const response = await getJSON(API + "/category/" + encodeURIComponent(product.category));
+        related = normalize(response);
+      }
+      if (version !== detailVersion) return;
+      $("#detailTitle").textContent = product.title + " · " + money(product.price);
+      $("#detailDescription").textContent = product.description || "";
+      $("#detailRelated").textContent = "Other products in this category: " +
+        (related.filter(p => p.id !== product.id).map(p => p.title).join(", ") || "None");
+      button.disabled = product.stock === 0;
+      button.onclick = () => {
+        try { addToCart(product); status("#detailStatus", "Added to cart."); }
+        catch (error) { status("#detailStatus", error.message, true); }
+      };
+      status("#detailStatus", id.startsWith("demo-") ? "Local sample" : "Live details");
+    } catch (error) {
+      if (version === detailVersion) status("#detailStatus", error.message, true);
+    }
+  }
+
+  // ===== 7. CRUD AND DISCOUNTS (LAB 8 & 10) =====
+  function addToCart(product) {
+    const existing = cart.find(p => p.id === product.id);
+    if ((existing?.quantity || 0) >= product.stock) throw new Error("Stock limit reached.");
+    // Create a new record or update an existing one without changing its ID.
+    const updated = existing
+      ? cart.map(p => p.id === product.id ? {...p, quantity:p.quantity+1} : p)
+      : [...cart, {...product, quantity:1}];
+    persist(updated);
+  }
+
+  function changeQuantity(id, quantity) {
+    const item = cart.find(p => p.id === id);
+    if (!item || !Number.isInteger(quantity) || quantity < 1 || quantity > item.stock)
+      throw new Error("Quantity must be a whole number within available stock.");
+    persist(cart.map(p => p.id === id ? {...p, quantity} : p));
+  }
+
+  function removeItem(id) {
+    persist(cart.filter(p => p.id !== id)); // Delete the matching record.
+  }
+
+  function calculateTotals(delivery = "pickup") {
+    const subtotal = round(cart.reduce((sum,p) => sum + p.price * p.quantity, 0));
+    const discount = round(subtotal * discountRate);
+    const shipping = delivery === "standard" && cart.length ? 5 : 0;
+    return {subtotal, discount, shipping, total:round(subtotal - discount + shipping)};
+  }
+
+  function renderCart() {
+    const body = $("#cartRows");
+    body.replaceChildren();
+    if (!cart.length) {
+      const row = body.insertRow();
+      const cell = row.insertCell();
+      cell.colSpan = 5;
+      cell.textContent = "Your cart is empty.";
+    }
+    cart.forEach(item => {
+      const row = body.insertRow();
+      row.insertCell().textContent = item.title;
+      row.insertCell().textContent = money(item.price);
+      const input = document.createElement("input");
+      input.type = "number"; input.min = 1; input.max = item.stock; input.value = item.quantity;
+      input.setAttribute("aria-label", "Quantity for " + item.title);
+      input.onchange = () => {
+        try { changeQuantity(item.id, Number(input.value)); status("#cartStatus", "Quantity updated."); }
+        catch (error) { status("#cartStatus", error.message, true); }
+        renderCart();
+      };
+      row.insertCell().append(input);
+      row.insertCell().textContent = money(item.price * item.quantity);
+      const button = make("button", "Remove");
+      button.className = "danger";
+      button.onclick = () => {
+        try { removeItem(item.id); status("#cartStatus", "Item removed."); renderCart(); }
+        catch (error) { status("#cartStatus", error.message, true); }
+      };
+      row.insertCell().append(button);
+    });
+    const totals = calculateTotals();
+    $("#subtotal").textContent = money(totals.subtotal);
+    $("#discount").textContent = money(totals.discount);
+    $("#total").textContent = money(totals.total);
+  }
+
+  $("#applyDiscount").onclick = () => {
+    try {
+      if (!cart.length) throw new Error("Add products before applying a discount.");
+      if ($("#discountCode").value.trim().toUpperCase() !== "SAVE10") throw new Error("Invalid discount code.");
+      discountRate = 0.10; // Calculate from the original subtotal; repeated clicks do not stack discounts.
+      status("#cartStatus", "10% discount applied.");
+    } catch (error) {
+      discountRate = 0;
+      status("#cartStatus", error.message, true);
+    } finally { renderCart(); }
+  };
+  $("#clearDiscount").onclick = () => {
+    discountRate = 0;
+    $("#discountCode").value = "";
+    status("#cartStatus", "Discount removed.");
+    renderCart();
+  };
+
+  // ===== 8. MULTI-STEP FORM AND VALIDATION (LAB 13) =====
+  const form = $("#checkoutForm");
+  const fieldsets = [...form.querySelectorAll("fieldset")];
+
+  function showStep(index) {
+    step = index;
+    fieldsets.forEach((field, i) => field.hidden = i !== step);
+    $("#progress").textContent = "Step " + (step + 1) + " of 3";
+    $("#previous").hidden = step === 0;
+    $("#next").textContent = step === 2 ? "Place order" : "Next";
+    status("#checkoutStatus", "");
+  }
+
+  function validateStep(index) {
+    const {fullName, email, phone, address, delivery} = form.elements;
+    // Validate only the inputs that belong to this step.
+    if (!cart.length) throw new Error("Add at least one product to the cart.");
+    if (index === 0) {
+      if (fullName.value.trim().length < 2 || !/^[\p{L}\p{M} .'-]+$/u.test(fullName.value.trim()))
+        throw new Error("Enter a valid full name.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()))
+        throw new Error("Enter a valid email address.");
+    }
+    if (index === 1) {
+      // Strip common separators before checking the number of digits.
+      if (!/^\+?\d{10,15}$/.test(phone.value.replace(/[\s()-]/g,"")))
+        throw new Error("Phone must have 10–15 digits.");
+      if (address.value.trim().length < 8 || address.value.trim().length > 150)
+        throw new Error("Enter a complete address (8–150 characters).");
+      if (!["pickup","standard"].includes(delivery.value)) throw new Error("Select a delivery option.");
+    }
+  }
+
+  function buildReview() {
+    const {fullName, email, phone, address, delivery} = form.elements;
+    const totals = calculateTotals(delivery.value);
+    const itemLines = cart.map(p => p.title + " × " + p.quantity).join("\n");
+    $("#review").textContent =
+      fullName.value.trim() + "\n" + email.value.trim() + "\n" + phone.value.trim() +
+      "\n" + address.value.trim() + "\n\n" + itemLines + "\n\nSubtotal: " +
+      money(totals.subtotal) + "\nDiscount: " + money(totals.discount) +
+      "\nDelivery: " + money(totals.shipping) + "\nTotal: " + money(totals.total);
+    // Keep review totals tied to the exact cart that the customer reviewed.
+    return JSON.stringify({cart, discountRate, delivery:delivery.value});
+  }
+
+  let reviewedState = "";
+
+  // A Promise simulates the delay of submitting to a server.
+  function submitOrder(data, shouldFail) {
+    return new Promise((resolve, reject) => {
+      setTimeout(() => {
+        if (shouldFail) reject(new Error("Simulated server failure. Uncheck and retry."));
+        else resolve({...data, id:Date.now().toString() + "-" + Math.random().toString(36).slice(2,8)});
+      }, 900);
+    });
+  }
+
+  $("#previous").onclick = () => showStep(step - 1);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submitting) return;
+    try {
+      if (step < 2) {
+        validateStep(step);
+        if (step === 1) reviewedState = buildReview();
+        showStep(step + 1);
+        return;
+      }
+      validateStep(0);
+      validateStep(1);
+      const state = JSON.stringify({cart, discountRate, delivery:form.elements.delivery.value});
+      if (state !== reviewedState) {
+        reviewedState = buildReview();
+        throw new Error("Your cart changed. Check the new total and submit again.");
+      }
+
+      const order = {
+        date:new Date().toISOString(),
+        items:cart.map(({id,title,price,quantity}) => ({id,title,price,quantity})),
+        ...calculateTotals(form.elements.delivery.value)
+      };
+      // Personal information is reviewed but never stored in this demonstration.
+      submitting = true;
+      $("#next").disabled = $("#previous").disabled = true;
+      status("#checkoutStatus", "Submitting order…");
+      const result = await submitOrder(order, $("#simulateFailure").checked);
+      if (state !== JSON.stringify({cart, discountRate, delivery:form.elements.delivery.value}))
+        throw new Error("Cart changed during submission. Return to checkout and review again.");
+      persist([], [...orders, result]);
+      discountRate = 0;
+      $("#discountCode").value = "";
+      form.reset();
+      showStep(0);
+      location.hash = "orders";
+      status("#ordersStatus", "Demo order placed successfully.");
+    } catch (error) {
+      status("#checkoutStatus", error.message, true);
+    } finally {
+      submitting = false;
+      $("#next").disabled = $("#previous").disabled = false;
+    }
+  };
+
+  // ===== 9. DATA PROCESSING AND CHART.JS (LAB 12) =====
+  function getChartData(rows) {
+    // Group by category, add prices and count records using reduce.
+    const grouped = rows.reduce((acc, {category, price}) => {
+      if (!acc[category]) acc[category] = {sum:0, count:0};
+      acc[category].sum += price;
+      acc[category].count++;
+      return acc;
+    }, Object.create(null));
+    const labels = Object.keys(grouped).sort();
+    const values = labels.map(label => round(grouped[label].sum / grouped[label].count));
+    return {labels, values};
+  }
+
+  function renderChart() {
+    const area = $("#chartArea");
+    const bars = $("#chartBars");
+    bars.replaceChildren();
+    if (chart) { chart.destroy(); chart = null; }
+    area.hidden = true;
+    // Sales total is derived from the local order records, not external revenue data.
+    $("#revenue").textContent = "Demo order revenue: " + money(round(orders.reduce((sum,o) => sum + o.total, 0)));
+    if (loading) { status("#chartStatus", "Loading products…"); return; }
+    try {
+      const {labels, values} = getChartData(products);
+      if (!labels.length) throw new Error("No products available for visualization.");
+      $("#chartSummary").textContent = products.length + " products across " + labels.length + " categories.";
+
+      // The fallback bars use the same processed data, and work if the CDN fails.
+      const max = Math.max(...values, 1);
+      labels.forEach((label,i) => {
+        const row = make("div", "");
+        row.className = "bar-row";
+        row.append(make("p", label + " · " + money(values[i])));
+        const track = make("div", ""), fill = make("div", "");
+        track.className = "bar-track"; fill.className = "bar-fill";
+        fill.style.width = (values[i] / max * 100) + "%";
+        track.append(fill); row.append(track); bars.append(row);
+      });
+
+      if (!window.Chart) throw new Error("Chart.js unavailable. Showing HTML bars.");
+      area.hidden = false;
+      // Chart.js expects labels[i] and values[i] to describe the same category.
+      chart = new Chart($("#priceChart"), {
+        type:"bar",
+        data:{labels, datasets:[{label:"Average price (USD)", data:values, backgroundColor:"#006b54"}]},
+        options:{responsive:true, maintainAspectRatio:false, scales:{y:{beginAtZero:true}},
+          plugins:{legend:{display:false}}}
+      });
+      status("#chartStatus", source);
+    } catch (error) {
+      area.hidden = true;
+      status("#chartStatus", [source,error.message].filter(Boolean).join(" · "), true);
+    }
+  }
+
+  // ===== 10. ORDER HISTORY =====
+  function renderOrders() {
+    const container = $("#ordersList");
+    container.replaceChildren();
+    if (!orders.length) container.textContent = "No orders yet.";
+    [...orders].reverse().forEach(order => {
+      const card = make("article", "");
+      card.className = "card";
+      card.append(make("small", new Date(order.date).toLocaleString()));
+      card.append(make("h2", "Order #" + order.id.slice(-6)));
+      card.append(make("p", order.items.map(p => p.title + " × " + p.quantity).join(", ")));
+      card.append(make("strong", money(order.total)));
+      const button = make("button", "Delete order");
+      button.className = "danger";
+      button.onclick = () => {
+        if (!confirm("Delete this local order record?")) return;
+        try { persist(cart, orders.filter(o => o.id !== order.id)); renderOrders(); }
+        catch (error) { status("#ordersStatus", error.message, true); }
+      };
+      card.append(button);
+      container.append(card);
+    });
+  }
+
+  // ===== 11. START APPLICATION =====
+  // DOMContentLoaded waits for the deferred Chart.js script (or its failure).
+  document.addEventListener("DOMContentLoaded", () => {
+    loadProducts();
+    navigate();
+  });
+</script>
+</body>
+</html>
